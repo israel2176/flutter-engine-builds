@@ -160,7 +160,6 @@ jobs:
             echo "layout=mono: engine lives in flutter/flutter"
             {
               echo "SRC=$GITHUB_WORKSPACE/work/engine/src"
-              echo "DART=$GITHUB_WORKSPACE/work/engine/src/flutter/third_party/dart"
               echo "GCLIENT_NAME=."
               echo "GCLIENT_URL=https://github.com/flutter/flutter.git@$H"
             } >> "$GITHUB_ENV"
@@ -168,7 +167,6 @@ jobs:
             echo "layout=split: engine lives in flutter/engine"
             {
               echo "SRC=$GITHUB_WORKSPACE/work/src"
-              echo "DART=$GITHUB_WORKSPACE/work/src/third_party/dart"
               echo "GCLIENT_NAME=src/flutter"
               echo "GCLIENT_URL=https://github.com/flutter/engine.git@$H"
             } >> "$GITHUB_ENV"
@@ -196,9 +194,21 @@ jobs:
           gclient sync --shallow --no-history -R
           df -h /home/runner/work
 
+      # Where DEPS puts the Dart SDK depends on the engine version: newer engines (all mono
+      # versions and late split ones) use src/flutter/third_party/dart, older split ones use
+      # src/third_party/dart. Take whichever this checkout actually has.
       - name: Patch Dart security context
         run: |
-          test -f "$DART/runtime/bin/security_context_linux.cc"
+          DART=""
+          for d in "$SRC/flutter/third_party/dart" "$SRC/third_party/dart"; do
+            if [ -f "$d/runtime/bin/security_context_linux.cc" ]; then DART="$d"; break; fi
+          done
+          if [ -z "$DART" ]; then
+            echo "::error::Dart SDK not found under $SRC/flutter/third_party/dart or $SRC/third_party/dart"
+            exit 1
+          fi
+          echo "Dart SDK: $DART"
+          echo "DART=$DART" >> "$GITHUB_ENV"
           python3 tools/patch_security_context.py "$DART" certs/extra_roots.pem
 
       - name: Build
