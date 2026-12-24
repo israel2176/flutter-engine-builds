@@ -1,8 +1,8 @@
 name: Build Flutter Engine (extra roots)
 
 # Builds a custom-roots libflutter.so and uploads it as a short-lived artifact
-# (name: engine-<cpu>-<engine_hash>, kept 1 day). The private repo pulls it and keeps its own
-# release, so nothing is published here. Public repo => unlimited Actions minutes.
+# (name: engine-<cpu>-<engine_hash>, kept 1 day). The callback job keeps it as a release of the
+# private repo that asked for it, so nothing is published here. Public repo => unlimited Actions minutes.
 # Only workflow_dispatch: nobody but repo writers can run code here.
 
 run-name: "Build engine-${{ inputs.android_cpu }}-${{ inputs.engine_hash }}"
@@ -262,7 +262,7 @@ jobs:
           sudo du -xsh /home/runner/* /tmp /var/tmp 2>/dev/null | sort -rh | head -15
           du -sh "$GITHUB_WORKSPACE"/* "$GITHUB_WORKSPACE"/.cache 2>/dev/null | sort -rh | head -15
 
-      # No public release: the private repo pulls this artifact and keeps its own release.
+      # No public release: the callback job keeps this artifact as a release of the private repo.
       - name: Upload engine (kept for one day)
         uses: actions/upload-artifact@v4
         with:
@@ -271,7 +271,7 @@ jobs:
           retention-days: 1
 
   # Optional: run the workflow that asked for this engine again, now that the engine exists.
-  # Needs the PATCH_REPO_TOKEN secret (fine-grained PAT, Actions: read/write on the callback repo).
+  # Needs the PATCH_REPO_TOKEN secret (fine-grained PAT, Actions and Contents: read/write on the callback repo).
   # Runs after this run's build, after the run it waited for, or at once if the engine already exists.
   # It also runs when the build (or the build it waited for) FAILED: the requesting workflow then
   # finds no engine and fails with a clear error, so its chain always ends in a real result instead

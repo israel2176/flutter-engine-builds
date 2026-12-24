@@ -5,6 +5,10 @@ Public build farm for Flutter engines with extra root certificates (`libflutter.
 
 - **Build**: Actions → *Build Flutter Engine (extra roots)* → inputs `engine_hash`, `android_cpu`.
 - **Output**: a workflow artifact `engine-<cpu>-<engine_hash>` (kept 1 day). No public release.
+- **Kept engine**: before it calls the requesting repo back, the run puts the engine there as the release
+  `engine-<cpu>-<engine_hash>`. NetFree blocks Actions artifacts on that repo's Raspberry Pi runner, but not
+  releases. This needs **Contents: Read and write** (besides Actions) on that repo in the `PATCH_REPO_TOKEN` secret;
+  without it the run only warns, and the engine reaches runs on GitHub's servers only.
 
 ## One build per engine
 
