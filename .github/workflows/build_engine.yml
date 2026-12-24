@@ -1,8 +1,8 @@
 name: Build Flutter Engine (extra roots)
 
 # Builds a custom-roots libflutter.so and uploads it as a short-lived artifact
-# (name: engine-<cpu>-<engine_hash>, kept 1 day). The callback job keeps it as a release of the
-# private repo that asked for it, so nothing is published here. Public repo => unlimited Actions minutes.
+# (name: engine-<cpu>-<engine_hash>, kept 1 day). The callback job then keeps it as a release of
+# this repo, under the same name. Public repo => unlimited Actions minutes.
 # Only workflow_dispatch: nobody but repo writers can run code here.
 
 run-name: "Build engine-${{ inputs.android_cpu }}-${{ inputs.engine_hash }}"
@@ -262,7 +262,7 @@ jobs:
           sudo du -xsh /home/runner/* /tmp /var/tmp 2>/dev/null | sort -rh | head -15
           du -sh "$GITHUB_WORKSPACE"/* "$GITHUB_WORKSPACE"/.cache 2>/dev/null | sort -rh | head -15
 
-      # No public release: the callback job keeps this artifact as a release of the private repo.
+      # The callback job keeps this artifact as a release.
       - name: Upload engine (kept for one day)
         uses: actions/upload-artifact@v4
         with:
@@ -271,7 +271,7 @@ jobs:
           retention-days: 1
 
   # Optional: run the workflow that asked for this engine again, now that the engine exists.
-  # Needs the PATCH_REPO_TOKEN secret (fine-grained PAT, Actions and Contents: read/write on the callback repo).
+  # Needs the PATCH_REPO_TOKEN secret (fine-grained PAT, Actions: read/write on the callback repo).
   # Runs after this run's build, after the run it waited for, or at once if the engine already exists.
   # It also runs when the build (or the build it waited for) FAILED: the requesting workflow then
   # finds no engine and fails with a clear error, so its chain always ends in a real result instead
@@ -282,37 +282,36 @@ jobs:
       always() && !cancelled() && needs.check.result == 'success' && needs.check.outputs.callback == 'true' &&
       (inputs.callback_workflow != '' || (inputs.callback_app != '' && inputs.callback_apk_url != ''))
     runs-on: ubuntu-latest
+    permissions:
+      contents: write  # the engine's release
+      actions: read    # the engine's artifact
     steps:
       # The requesting run may be on the Raspberry Pi, where NetFree blocks the download of Actions
-      # artifacts (HTTP 418) but not of releases. So the engine is put here in the release where the
-      # private repo keeps its engines, and scripts/flutter_engine.sh there finds it first.
-      # Needs Contents: read/write in PATCH_REPO_TOKEN; without it only runs on GitHub's servers,
-      # which can take the artifact, get the engine.
-      - name: Keep the engine as a release of the requesting repo
+      # artifacts (HTTP 418) but not of releases, so the engine is kept as a release here before it
+      # is called: scripts/flutter_engine.sh there looks for it.
+      - name: Keep the engine as a release
         if: inputs.callback_workflow != ''
         env:
           GH_TOKEN: ${{ github.token }}
-          PATCH_REPO_TOKEN: ${{ secrets.PATCH_REPO_TOKEN }}
-          CB_REPO: ${{ inputs.callback_repo || 'israel2176/netfree-apk-patcher' }}
           TAG: engine-${{ inputs.android_cpu }}-${{ inputs.engine_hash }}
           NAME: ${{ inputs.android_cpu }}-${{ inputs.engine_hash }}
         run: |
-          if GH_TOKEN="$PATCH_REPO_TOKEN" gh api "repos/$CB_REPO/releases/tags/$TAG" --jq .assets[0].name 2> /dev/null | grep -q '\.so$'; then
-            echo "$TAG is already kept there."
+          if gh api "repos/$GITHUB_REPOSITORY/releases/tags/$TAG" --jq '.assets[].name' 2> /dev/null | grep -q '\.so$'; then
+            echo "$TAG is already released."
             exit 0
           fi
           ID=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=$TAG&per_page=100" --jq '[.artifacts[] | select(.expired | not)][0].id // empty')
           if [ -z "$ID" ]; then
-            echo "No engine artifact (the build failed): nothing to keep."
+            echo "No engine artifact (the build failed): nothing to release."
             exit 0
           fi
           gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$ID/zip" > engine.zip
           unzip -q engine.zip libflutter.so
           mv libflutter.so "libflutter-$NAME.so"
-          GH_TOKEN="$PATCH_REPO_TOKEN" gh release create "$TAG" "libflutter-$NAME.so" --repo "$CB_REPO" \
-            --prerelease --latest=false --title "libflutter.so (${{ inputs.android_cpu }}, engine ${{ inputs.engine_hash }})" \
-            --notes "Engine built in $GITHUB_REPOSITORY and kept here. Not an app build: used by the Flutter engine step." \
-            || echo "::warning::could not keep the engine in $CB_REPO (PATCH_REPO_TOKEN needs Contents: read/write): a run on the Raspberry Pi will not get it"
+          gh release create "$TAG" "libflutter-$NAME.so" --repo "$GITHUB_REPOSITORY" \
+            --prerelease --latest=false --title "libflutter.so ($NAME)" \
+            --notes "Flutter engine with the extra root certificates of certs/extra_roots.pem." \
+            || echo "::warning::could not release the engine: a run on the Raspberry Pi will not get it"
 
       - name: Run the requesting workflow again
         env:
